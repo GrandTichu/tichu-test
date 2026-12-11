@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f5c4d">
+<title>Tichu Synctest</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f5f1;--fg:#1d2321;--mut:#69706c;--card:#fff;--line:#d9d6cc;--acc:#1f5c4d;--accfg:#fff;--warn:#a4372b}
+@media(prefers-color-scheme:dark){:root{--bg:#141817;--fg:#e8ebe9;--mut:#9aa3a0;--card:#1d2321;--line:#333c39;--acc:#6bc4ad;--accfg:#0e1412;--warn:#ef8b7e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;padding:max(12px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto}
+h1{font-size:1.3rem;margin:.5rem 0 .2rem}
+h2{font-size:1.05rem;margin:0 0 .6rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.mut{color:var(--mut);font-size:.9rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:.5rem 0}
+input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%}
+input.n{width:84px}
+textarea{min-height:90px;font-family:ui-monospace,monospace;font-size:.8rem;word-break:break-all}
+button{font:inherit;border:1px solid var(--acc);background:var(--acc);color:var(--accfg);border-radius:8px;padding:10px 14px;min-height:44px}
+button.s{background:transparent;color:var(--acc)}
+button.w{background:transparent;color:var(--warn);border-color:var(--warn)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.game{border-top:1px solid var(--line);padding:10px 0}
+.game:first-child{border-top:0}
+.gt{font-weight:600}
+#status{position:sticky;bottom:8px;background:var(--acc);color:var(--accfg);border-radius:8px;padding:10px 12px;margin-top:12px}
+#status.err{background:var(--warn);color:#fff}
+#status:empty{display:none}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:1px 10px;font-size:.8rem;margin-right:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Tichu Synctest</h1>
+<p class="mut"><span class="pill" id="net">online</span><span class="pill" id="sw">Offline-Cache wird eingerichtet</span><span class="pill" id="ver"></span></p>
+<button class="s" id="inst" hidden>Auf Home-Bildschirm installieren</button>
+
+<section>
+<h2>Dieses Handy</h2>
+<p class="mut">Name zur Unterscheidung beim Test, z. B. „Handy A“.</p>
+<input id="dev" aria-label="Gerätename" autocomplete="off">
+</section>
+
+<section>
+<h2>1. Testspiel anlegen</h2>
+<div class="row"><input id="gname" aria-label="Spielname" value="Testspiel"></div>
+<div class="row"><input class="n" id="ga" type="number" inputmode="numeric" value="500" aria-label="Punkte Team A"><span>zu</span><input class="n" id="gb" type="number" inputmode="numeric" value="300" aria-label="Punkte Team B"><button id="add">Spiel speichern</button></div>
+<div id="list"></div>
+</section>
+
+<section>
+<h2>2. Session exportieren</h2>
+<p class="mut" id="pend"></p>
+<div class="row"><button id="exs">Session exportieren</button><button class="s" id="exa">Alles exportieren</button></div>
+<div id="exbox" hidden>
+<p class="mut" id="outinfo"></p>
+<textarea id="out" readonly aria-label="Exportcode"></textarea>
+<div class="row"><button id="sh">Teilen</button><button class="s" id="cp">Kopieren</button></div>
+<div id="confirm" hidden class="row"><span>Wurde der Code gesendet?</span><button id="yes">Ja, gesendet</button><button class="s" id="no">Nein</button></div>
+</div>
+</section>
+
+<section>
+<h2>3. Importieren</h2>
+<p class="mut">Nachricht aus WhatsApp hier einfügen. Zusatztext in der Nachricht stört nicht.</p>
+<textarea id="in" aria-label="Importcode"></textarea>
+<div class="row"><button id="imp">Importieren</button><button class="s" id="paste">Aus Zwischenablage</button></div>
+</section>
+
+<section>
+<h2>Testdaten</h2>
+<button class="w" id="reset">Alles auf diesem Handy löschen</button>
+</section>
+
+<div id="status" role="status" aria-live="polite"></div>
+</main>
+
+<script>
+const VER='v1';
+const KEY='tichuTest.v1';
+const $=id=>document.getElementById(id);
+let db=load(), pendingMax=0;
+
+function fresh(){return{device:'Handy '+Math.random().toString(36).slice(2,5).toUpperCase(),games:{},lastExport:0}}
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||fresh()}catch(e){return fresh()}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){say('Speichern fehlgeschlagen: '+e.message,1)}}
+function say(m,err){const s=$('status');s.textContent=m;s.className=err?'err':''}
+
+function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')}
+function enc(o){const b=new TextEncoder().encode(JSON.stringify(o));let s='';b.forEach(c=>s+=String.fromCharCode(c));return btoa(s).replace(/\+/g,'-').replace(/\//g,'.').replace(/=+$/,'')}
+function dec(t){t=t.replace(/-/g,'+').replace(/\./g,'/');while(t.length%4)t+='=';const s=atob(t);return JSON.parse(new TextDecoder().decode(Uint8Array.from(s,c=>c.charCodeAt(0))))}
+function makeCode(o){const p=enc(o);return 'TICHU1:'+p+':'+fnv(p)}
+
+function pending(){return Object.values(db.games).filter(g=>!g.imported&&g.updatedAt>db.lastExport)}
+function pack(list,kind){return{v:1,kind,from:db.device,at:Date.now(),games:list.map(g=>{const{imported,...r}=g;return r})}}
+
+function addGame(){
+  const t=Date.now();
+  const g={id:t.toString(36)+Math.random().toString(36).slice(2,7),name:$('gname').value.trim()||'Spiel',a:+$('ga').value||0,b:+$('gb').value||0,origin:db.device,createdAt:t,updatedAt:t,ver:1,imported:false};
+  db.games[g.id]=g;save();render();say('Spiel gespeichert.');
+}
+function edit(id,k,v){const g=db.games[id];g[k]=+v||0;g.updatedAt=Date.now();g.ver++;g.imported=false;save();render()}
+
+function render(){
+  $('dev').value=db.device;
+  const L=$('list');L.textContent='';
+  const gs=Object.values(db.games).sort((a,b)=>b.createdAt-a.createdAt);
+  if(!gs.length){const p=document.createElement('p');p.className='mut';p.textContent='Noch keine Spiele.';L.append(p)}
+  gs.forEach(g=>{
+    const d=document.createElement('div');d.className='game';
+    const t=document.createElement('div');t.className='gt';t.textContent=g.name;
+    const m=document.createElement('div');m.className='mut';
+    m.textContent='von '+g.origin+(g.imported?', importiert':'')+', Version '+g.ver;
+    const r=document.createElement('div');r.className='row';
+    ['a','b'].forEach(k=>{const i=document.createElement('input');i.type='number';i.inputMode='numeric';i.className='n';i.value=g[k];i.setAttribute('aria-label','Punkte Team '+k.toUpperCase());i.onchange=()=>edit(g.id,k,i.value);r.append(i)});
+    d.append(t,m,r);L.append(d);
+  });
+  const n=pending().length;
+  $('pend').textContent=n?n+' Spiel(e) seit dem letzten bestätigten Export neu oder geändert.':'Seit dem letzten bestätigten Export ist nichts Neues dazugekommen.';
+}
+
+function sessionExport(){
+  const p=pending();
+  if(!p.length){$('exbox').hidden=true;return say('Nichts Neues zu exportieren.')}
+  pendingMax=Math.max(...p.map(g=>g.updatedAt));
+  $('out').value=makeCode(pack(p,'session'));
+  $('outinfo').textContent='Session-Export mit '+p.length+' Spiel(en).';
+  $('exbox').hidden=false;$('confirm').hidden=true;
+}
+function allExport(){
+  const a=Object.values(db.games);
+  if(!a.length)return say('Keine Spiele vorhanden.');
+  pendingMax=0;
+  $('out').value=makeCode(pack(a,'all'));
+  $('outinfo').textContent='Gesamtexport mit '+a.length+' Spiel(en). Setzt den Session-Marker nicht.';
+  $('exbox').hidden=false;$('confirm').hidden=true;
+}
+async function copyOut(){
+  const t=$('out').value;
+  try{await navigator.clipboard.writeText(t)}catch(e){$('out').select();document.execCommand('copy')}
+  say('Code kopiert.');
+}
+async function share(){
+  const t=$('out').value;if(!t)return;
+  try{
+    if(navigator.share){await navigator.share({text:t})}else{await copyOut()}
+    if(pendingMax)$('confirm').hidden=false;
+  }catch(e){if(e.name!=='AbortError')say('Teilen nicht möglich: '+e.message,1)}
+}
+function confirmSent(){db.lastExport=pendingMax;pendingMax=0;save();$('confirm').hidden=true;render();say('Export als gesendet markiert.')}
+
+function importText(raw){
+  const m=raw.match(/TICHU1:([A-Za-z0-9.\-]+):([0-9a-f]{8})/);
+  if(!m)return say('Kein gültiger Code gefunden.',1);
+  if(fnv(m[1])!==m[2])return say('Prüfsumme falsch. Der Code wurde verändert oder abgeschnitten.',1);
+  let o;try{o=dec(m[1])}catch(e){return say('Code nicht lesbar.',1)}
+  let n=0,u=0,s=0;
+  (o.games||[]).forEach(g=>{
+    const x=db.games[g.id];
+    if(!x){db.games[g.id]={...g,imported:true};n++}
+    else if(g.ver>x.ver){db.games[g.id]={...g,imported:true};u++}
+    else s++;
+  });
+  save();render();$('in').value='';
+  say('Import von '+o.from+': '+n+' neu, '+u+' aktualisiert, '+s+' schon vorhanden.');
+}
+
+$('add').onclick=addGame;
+$('exs').onclick=sessionExport;
+$('exa').onclick=allExport;
+$('sh').onclick=share;
+$('cp').onclick=copyOut;
+$('yes').onclick=confirmSent;
+$('no').onclick=()=>{$('confirm').hidden=true;say('Marker nicht gesetzt. Der Export bleibt offen.')};
+$('imp').onclick=()=>importText($('in').value);
+$('paste').onclick=async()=>{try{const t=await navigator.clipboard.readText();$('in').value=t;importText(t)}catch(e){say('Zwischenablage nicht lesbar. Bitte manuell einfügen.',1)}};
+$('dev').onchange=()=>{db.device=$('dev').value.trim()||db.device;save();render()};
+$('reset').onclick=()=>{if(confirm('Wirklich alle Testdaten auf diesem Handy löschen?')){db=fresh();save();$('exbox').hidden=true;render();say('Gelöscht.')}};
+
+function net(){$('net').textContent=navigator.onLine?'online':'offline'}
+addEventListener('online',net);addEventListener('offline',net);net();
+$('ver').textContent='App '+VER;
+
+let dip=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();dip=e;$('inst').hidden=false});
+$('inst').onclick=async()=>{if(dip){dip.prompt();dip=null;$('inst').hidden=true}};
+
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('sw').textContent='Offline bereit'}).catch(e=>{$('sw').textContent='Offline-Cache fehlgeschlagen'});
+}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+render();
+</script>
+</body>
+</html>
