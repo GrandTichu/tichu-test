@@ -1,4 +1,4 @@
-const V = 'tichu-test-v1'; // bei jedem Update erhöhen (v2, v3 ...)
+const V = 'tichu-test-v2'; // bei jedem Update erhöhen (v2, v3 ...)
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
